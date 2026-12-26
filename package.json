@@ -1,0 +1,22 @@
+{
+  "name": "anan-rabbit-mall-backend",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "build": "npm run build -w @anan/api",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "dev": "npm run build -w @anan/api && node --env-file-if-exists=.env.wechat.local scripts/dev.mjs",
+    "start": "npm run start -w @anan/api",
+    "migrate": "node scripts/migrations.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "embedded-postgres": "17.10.0-beta.17",
+    "typescript": "~5.9.3"
+  }
+}
