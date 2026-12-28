@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Request } from 'express';
 import type { Pool, PoolClient } from 'pg';
 import { requireCustomer } from './auth';
-import { checkout, checkoutRequestId, insertOrder, parseCheckout, type CheckoutSnapshot } from './checkout-data';
+import { checkout, checkoutRequestId, requireOrderIntake, insertOrder, parseCheckout, type CheckoutSnapshot } from './checkout-data';
 import { readOrder, transaction } from './orders-data';
 import type { WechatPayment, WechatTrade } from './wechat-payment';
 
@@ -110,6 +110,7 @@ export class CheckoutPaymentController {
 
   @Post()
   async start(@Headers('authorization') authorization: string | undefined,@Body() body: unknown) {
+    requireOrderIntake();
     const customer = await requireCustomer(this.pool,authorization);
     if (!customer.phone) throw new BadRequestException('请先绑定手机号');
     if (customer.openid.startsWith('demo:')) throw new BadRequestException('请使用真实微信账号登录后付款');

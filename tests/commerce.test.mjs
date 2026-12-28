@@ -166,6 +166,24 @@ after(async () => {
   finally { await db?.stop(); if(directory) await rm(directory,{recursive:true,force:true}); }
 });
 
+test('暂停接单覆盖试算、直接下单及零元支付，商品仍可浏览',async () => {
+  const previous = process.env.ORDER_INTAKE_ENABLED;
+  const body={items:[{skuId:sku.id,quantity:1}],addressId:address.id,requestId:'paused-order-123',expectedTotalCents:0};
+  try {
+    process.env.ORDER_INTAKE_ENABLED='0';
+    for (const path of ['/orders/quote','/orders','/checkout/payments']) {
+      const error=await post(path,body,shopper.token,409);
+      assert.match(error.message,/暂时停止接单/);
+    }
+    assert.ok((await call('/products')).length);
+    assert.equal((await call('/orders',{token:shopper.token})).length,0);
+    assert.equal(prepaid,0);
+  } finally {
+    if (previous === undefined) delete process.env.ORDER_INTAKE_ENABLED;
+    else process.env.ORDER_INTAKE_ENABLED=previous;
+  }
+});
+
 test('分组信息不外泄；其他顾客的地址不能用于下单',async () => {
   const customer=await call('/me',{token:shopper.token});
   assert.deepEqual(Object.keys(customer).sort(),['id','name','phone']);

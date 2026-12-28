@@ -45,6 +45,22 @@ function productImageUrl(value: unknown): string {
   throw new BadRequestException('图片地址必须是上传地址或 HTTP(S) 链接');
 }
 
+function productGallery(body: Record<string, unknown>) {
+  if (body.imageUrls === undefined) {
+    const imageUrl = productImageUrl(body.imageUrl);
+    // Legacy clients edit just the cover. Clearing it clears the entire gallery.
+    return { imageUrl, extraImages: imageUrl ? null : [] };
+  }
+  if (!Array.isArray(body.imageUrls) || body.imageUrls.length > 9) {
+    throw new BadRequestException('商品图片最多 9 张');
+  }
+  const urls = body.imageUrls.map(productImageUrl);
+  if (urls.includes('') || new Set(urls).size !== urls.length) {
+    throw new BadRequestException('商品图片链接不能为空或重复');
+  }
+  return { imageUrl: urls[0] ?? '', extraImages: urls.slice(1) };
+}
+
 function descriptionBlocks(value: unknown) {
   if (value === undefined) return null;
   if (!Array.isArray(value) || value.length > 30) {
@@ -98,7 +114,7 @@ function productInput(value: unknown, id: number | null) {
     description,
     blocks: rich ? '[]' : blocks === null ? null : JSON.stringify(blocks),
     html: rich?.html ?? null,
-    imageUrl: productImageUrl(body.imageUrl),
+    ...productGallery(body),
     categoryId: body.categoryId === null ? null : integerField(body.categoryId, '分类编号', 1),
     published,
     homeOrder: integerField(body.homeOrder, '首页排序', -2147483648),
@@ -119,7 +135,7 @@ export class CatalogController {
     const {rows} = await this.pool.query(`
       SELECT p.id, p.name, p.description, p.image_url AS "imageUrl", p.category_id AS "categoryId",
              p.published, p.frozen, p.home_order AS "homeOrder", p.category_order AS "categoryOrder", p.recommended,
-             ${withDetails ? 'p.description_blocks AS "descriptionBlocks", p.description_html AS "descriptionHtml",' : ''}
+             ${withDetails ? 'p.extra_image_urls AS "extraImages", p.description_blocks AS "descriptionBlocks", p.description_html AS "descriptionHtml",' : ''}
              COALESCE(json_agg(json_build_object(
                'id', s.id, 'name', s.name, 'priceCents', s.price_cents
              ) ORDER BY s.id) FILTER (WHERE s.id IS NOT NULL), '[]') AS skus
@@ -131,7 +147,10 @@ export class CatalogController {
        ORDER BY CASE WHEN $3::boolean THEN false ELSE p.recommended END DESC,
                 CASE WHEN $3 THEN p.category_order ELSE p.home_order END ASC, p.id
     `, [includeAll, categoryId, categoryView, productId]);
-    return rows;
+    if (!withDetails) return rows;
+    return rows.map(({extraImages, ...product}) => ({
+      ...product, imageUrls: product.imageUrl ? [product.imageUrl, ...extraImages] : [],
+    }));
   }
 
   @Get('products')
@@ -192,22 +211,23 @@ export class CatalogController {
   private async saveProduct(id: number | null, body: unknown) {
     const product = productInput(body, id);
     const fields = [product.name, product.description, product.imageUrl, product.categoryId,
-      product.published, product.homeOrder, product.categoryOrder, product.recommended, product.blocks, product.html];
+      product.published, product.homeOrder, product.categoryOrder, product.recommended, product.blocks, product.html, product.extraImages];
     try {
       return await inTransaction(this.pool, async client => {
         const {rows: [row]} = id === null
           ? await client.query<{id: number}>(`
-            INSERT INTO product(name, description, image_url, category_id, published, home_order, category_order, recommended, description_blocks, description_html)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::jsonb, '[]'), $10) RETURNING id
+            INSERT INTO product(name, description, image_url, category_id, published, home_order, category_order, recommended, description_blocks, description_html, extra_image_urls)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::jsonb, '[]'), $10, COALESCE($11::text[], '{}')) RETURNING id
           `, fields)
           : await client.query<{id: number}>(`
             UPDATE product
                SET name=$1, description=$2, image_url=$3, category_id=$4, published=$5,
                    home_order=$6, category_order=$7, recommended=$8,
+                   extra_image_urls=COALESCE($11::text[], array_remove(extra_image_urls, $3::text)),
                    description_blocks=COALESCE($9::jsonb, description_blocks),
                    description_html=CASE WHEN $10::text IS NOT NULL THEN $10
                                          WHEN $9::jsonb IS NOT NULL THEN NULL ELSE description_html END
-             WHERE id=$11 RETURNING id
+             WHERE id=$12 RETURNING id
           `, [...fields, id]);
         if (!row) throw new NotFoundException('商品不存在');
 

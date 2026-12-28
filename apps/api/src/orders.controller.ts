@@ -5,7 +5,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { demoEnabled, requireCustomer } from './auth';
-import { checkout, checkoutRequestId, insertOrder, parseCheckout } from './checkout-data';
+import { checkout, checkoutRequestId, requireOrderIntake, insertOrder, parseCheckout } from './checkout-data';
 import { orderFields, positiveId, readOrder, transaction } from './orders-data';
 
 @Controller('orders')
@@ -28,6 +28,7 @@ export class OrdersController {
 
   @Post('quote')
   async quote(@Headers('authorization') authorization: string | undefined,@Body() body: unknown) {
+    requireOrderIntake();
     const customer = await requireCustomer(this.pool,authorization);
     const payload = parseCheckout(body);
     return transaction(this.pool, async db => {
@@ -38,6 +39,7 @@ export class OrdersController {
 
   @Post()
   async create(@Headers('authorization') authorization: string | undefined,@Body() body: unknown) {
+    requireOrderIntake();
     const customer = await requireCustomer(this.pool,authorization);
     if (!customer.phone) throw new BadRequestException('请先绑定手机号');
     const payload = parseCheckout(body);

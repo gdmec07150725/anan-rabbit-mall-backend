@@ -34,8 +34,10 @@ function timestamp(value: unknown, field: string): string {
 
 function addressInput(value: unknown) {
   const address = record(value);
-  const phone = textField(address.phone, '手机号', 24);
-  if (!/^\+?[0-9][0-9\s-]{3,22}[0-9]$/.test(phone)) throw new BadRequestException('收货联系电话不合法');
+  const phone = address.phone;
+  if (typeof phone !== 'string' || !/^\d{11}$/.test(phone)) {
+    throw new BadRequestException('收货联系电话必须为11位数字。');
+  }
   return {
     name: textField(address.name, '收货人姓名', 80),
     phone,

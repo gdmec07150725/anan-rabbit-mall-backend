@@ -2,6 +2,14 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { calculate, ownedCoupon, parseLines, positiveId, pricedLines, insertOrderLines } from './orders-data';
 
+// Keep status queries and callbacks available for payments already in flight.
+export function requireOrderIntake() {
+  const enabled = process.env.ORDER_INTAKE_ENABLED;
+  if (enabled !== '1' && (enabled !== undefined || process.env.NODE_ENV === 'production')) {
+    throw new ConflictException('店铺暂时停止接单，商品仍可浏览。');
+  }
+}
+
 export function parseCheckout(body: unknown) {
   if (!body || typeof body !== 'object') throw new BadRequestException('请填写订单信息');
   const data = body as Record<string, unknown>;

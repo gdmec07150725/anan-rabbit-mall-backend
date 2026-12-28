@@ -88,6 +88,11 @@ test('顾客地址按身份隔离且并发新增后只有一个默认地址', as
   const saved = await Promise.all(['八号', '九号'].map(detail => json('/addresses', {
     method: 'POST', token: owner.token, body: {...address, detail},
   }, 201)));
+  for (const phone of ['1380013800', '138001380000', '138-0138000', '1380013800a']) {
+    const body = {...address, phone};
+    assert.equal((await request('/addresses', {method: 'POST', token: owner.token, body})).status, 400);
+    assert.equal((await request('/addresses/' + saved[0].id, {method: 'PUT', token: owner.token, body})).status, 400);
+  }
   const addresses = await json('/addresses', {token: owner.token});
   assert.equal(addresses.length, 2);
   assert.equal(addresses.filter(row => row.isDefault).length, 1);
@@ -322,4 +327,36 @@ test('首页配置只能由管理员更新，顾客看到有效轮播和宣传�
   const afterUnpublish = await getPublic();
   assert.equal(afterUnpublish.promotion.productId, null);
   assert.deepEqual(afterUnpublish.banners, [published.banners[1]]);
+});
+
+test('商品图有序保存，首图作为封面，兼容单图和清空操作', async () => {
+  const baseProduct = {
+    name:'相册测试', categoryId:null, published:true, description:'展示图片',
+    homeOrder:0, categoryOrder:0, recommended:false, skus:[{name:'单件',priceCents:900}],
+  };
+  const a='/uploads/cover.jpg', b='/uploads/other.png', c='https://example.org/three.webp';
+  const {id}=await json('/admin/products',{method:'POST',cookie:admin,body:{...baseProduct,imageUrls:[a,b,c]}},201);
+  const detail=()=>json('/products/'+id);
+  const skus=(await detail()).skus;
+  const update=(fields, status=200)=>json('/admin/products/'+id,{
+    method:'PUT',cookie:admin,body:{...baseProduct,skus,...fields},
+  },status);
+  assert.deepEqual((await detail()).imageUrls,[a,b,c]);
+  assert.deepEqual((await json('/admin/products',{cookie:admin})).find(p=>p.id===id).imageUrls,[a,b,c]);
+  await update({imageUrls:[c,b,a],imageUrl:a});
+  const card=(await json('/products?view=home')).find(p=>p.id===id);
+  assert.equal(card.imageUrl,c);
+  assert.equal('imageUrls' in card,false);
+  for (const imageUrls of [[a,a],[a,''],[a,'javascript:alert(1)'],[a,'/uploads/../a.jpg'],null,'oops',
+    Array.from({length:10},(_,i)=>'/uploads/'+i+'.jpg')]) await update({imageUrls},400);
+  assert.deepEqual((await detail()).imageUrls,[c,b,a]);
+  await update({imageUrl:c});
+  assert.deepEqual((await detail()).imageUrls,[c,b,a]);
+  await update({imageUrl:a});
+  assert.deepEqual((await detail()).imageUrls,[a,b]);
+  await update({imageUrls:[]});
+  assert.deepEqual((await detail()).imageUrls,[]);
+  assert.equal((await detail()).imageUrl,'');
+  await update({imageUrl:a});
+  assert.deepEqual((await detail()).imageUrls,[a]);
 });
